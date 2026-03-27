@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>65 ONTIME DELIVERY - FINAL FIXED</title>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<style>
+body{font-family:Arial;background:#0d0d0d;color:#fff;margin:0}
+header{background:#ff6600;padding:15px;text-align:center;font-weight:bold}
+.container{padding:15px}
+.card{background:#1a1a1a;padding:15px;margin-bottom:10px;border-radius:10px}
+input,textarea{width:100%;padding:10px;margin:5px 0;border-radius:6px;border:none}
+button{padding:10px;background:#ff6600;border:none;color:#fff;border-radius:6px}
+</style>
+</head>
+<body>
+
+<header>CUSTOMER</header>
+<div class="container">
+<div class="card">
+<input id="cp" placeholder="Pickup">
+<input id="cd" placeholder="Dropoff">
+<textarea id="ct" placeholder="Details"></textarea>
+<button onclick="sendRequest()">Request</button>
+</div>
+</div>
+
+<header>ADMIN</header>
+<div class="container">
+<div class="card">
+<input id="user" placeholder="Admin user">
+<input id="pass" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+</div>
+
+<div id="adminPanel" style="display:none">
+<div class="card">
+<input id="dn" placeholder="Driver name">
+<button onclick="addDriver()">Add Driver</button>
+<div id="drivers"></div>
+</div>
+
+<div class="card">
+<h3>Requests</h3>
+<div id="req"></div>
+</div>
+
+<div class="card">
+<h3>Orders</h3>
+<div id="ord"></div>
+</div>
+</div>
+</div>
+
+<header>DRIVER</header>
+<div class="container">
+<div class="card">
+<input id="du" placeholder="Username">
+<input id="dp" type="password" placeholder="Password">
+<button onclick="driverLogin()">Login</button>
+</div>
+<div class="card">
+<div id="jobs"></div>
+</div>
+</div>
+
+<audio id="tone" src="https://www.soundjay.com/misc/sounds/bell-ringing-05.mp3"></audio>
+
+<script>
+const firebaseConfig = { apiKey:"", authDomain:"", projectId:"" };
+
+let db=null,offline=true;
+let drivers=[],requests=[],orders=[],currentDriver=null;
+
+const ADMIN_USER="ONTIME65";
+const ADMIN_PASS="Secure911";
+
+function sound(){let t=document.getElementById('tone');t.currentTime=0;t.play();}
+
+function init(){
+ if(firebaseConfig.apiKey && firebaseConfig.projectId){
+  firebase.initializeApp(firebaseConfig);
+  db=firebase.firestore();
+  offline=false;
+
+  db.collection("requests").onSnapshot(s=>{
+    requests=s.docs.map(d=>({id:d.id,...d.data()}));
+    alert("New Customer Request"); sound(); render();
+  });
+
+  db.collection("orders").onSnapshot(s=>{
+    orders=s.docs.map(d=>({id:d.id,...d.data()}));
+    sound(); render();
+  });
+
+  db.collection("drivers").onSnapshot(s=>{
+    drivers=s.docs.map(d=>({id:d.id,...d.data()}));
+    render();
+  });
+ }
+ render();
+}
+
+function login(){
+ if(user.value===ADMIN_USER && pass.value===ADMIN_PASS){
+  adminPanel.style.display='block';
+ }
+}
+
+function addDriver(){
+ let u="DRV"+Date.now().toString().slice(-5);
+ let p=Math.random().toString(36).slice(-8);
+
+ if(offline){
+  drivers.push({id:Date.now(),name:dn.value,username:u,password:p});
+ } else {
+  db.collection("drivers").add({name:dn.value,username:u,password:p});
+ }
+ alert(`User:${u}\nPass:${p}`);
+ render();
+}
+
+function sendRequest(){
+ if(!cp.value||!cd.value) return alert("Fill fields");
+
+ if(offline){
+  requests.push({id:Date.now(),pickup:cp.value,dropoff:cd.value,details:ct.value});
+  alert("Request sent to admin"); sound(); render();
+ } else {
+  db.collection("requests").add({pickup:cp.value,dropoff:cd.value,details:ct.value});
+ }
+}
+
+function dispatch(id){
+ let driver=prompt("Driver username");
+ let r=requests.find(x=>x.id==id);
+ if(!r) return;
+
+ if(offline){
+  orders.push({...r,driver,status:"ASSIGNED"});
+  requests=requests.filter(x=>x.id!=id);
+  alert("Order dispatched to driver"); sound(); render();
+ } else {
+  db.collection("orders").add({pickup:r.pickup,dropoff:r.dropoff,details:r.details,driver,status:"ASSIGNED"});
+  db.collection("requests").doc(id).delete();
+ }
+}
+
+function driverLogin(){
+ let d=drivers.find(x=>x.username===du.value && x.password===dp.value);
+ if(!d) return alert('Invalid');
+ currentDriver=d.username;
+ alert("Driver logged in");
+ render();
+}
+
+function accept(id){
+ if(offline){
+  let o=orders.find(x=>x.id==id);
+  if(o) o.status="IN PROGRESS";
+  alert("Order accepted"); sound(); render();
+ } else {
+  db.collection("orders").doc(id).update({status:"IN PROGRESS"});
+ }
+}
+
+function complete(id){
+ if(offline){
+  let o=orders.find(x=>x.id==id);
+  if(o) o.status="COMPLETED";
+  alert("Order completed"); sound(); render();
+ } else {
+  db.collection("orders").doc(id).update({status:"COMPLETED"});
+ }
+}
+
+function render(){
+ drivers.innerHTML=drivers.map(d=>`${d.name}<br>${d.username}|${d.password}`).join('<hr>');
+
+ req.innerHTML=requests.map(r=>`<div class='card'>${r.pickup}→${r.dropoff}<br>${r.details}
+ <button onclick="dispatch('${r.id}')">Dispatch</button></div>`).join('');
+
+ ord.innerHTML=orders.map(o=>`<div class='card'>${o.pickup}→${o.dropoff}<br>${o.details}<br>${o.driver}<br>${o.status}</div>`).join('');
+
+ jobs.innerHTML=orders.filter(o=>o.driver===currentDriver).map(o=>`<div class='card'>${o.pickup}→${o.dropoff}<br>${o.details}<br>${o.status}
+ <button onclick="accept('${o.id}')">Accept</button>
+ <button onclick="complete('${o.id}')">Complete</button></div>`).join('');
+}
+
+window.onload=init;
+</script>
+
+</body>
+</html>
